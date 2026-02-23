@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>مطابقة الكلمات والمرادفات — لعبة سحب وإفلات</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --bg:#f2f7ff;
+    --ink:#0c2a4d;
+    --muted:#6c89a8;
+    --ok:#17a34a;
+    --bad:#d12c2c;
+    --card:#ffffff;
+    --shadow:0 6px 18px rgba(0,0,0,.08);
+    --radius:14px;
+  }
+  body{background:var(--bg);color:var(--ink);font-family:"Tajawal","Cairo","Amiri",system-ui,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;line-height:1.7}
+  h1{text-align:center;margin:.2rem 0 .4rem;font-size:28px}
+  .subtitle{text-align:center;color:var(--muted);margin-bottom:18px}
+  .board{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:24px 36px}
+  @media (max-width:900px){.board{grid-template-columns:1fr}}
+  .col{background:#e8f1ff66;border:1px dashed #b8c6d8;border-radius:var(--radius);padding:14px}
+  .col h2{margin:.2rem 0 1rem;text-align:center;font-size:18px;color:var(--ink)}
+  .pile,.targets{display:flex;flex-direction:column;gap:12px;min-height:340px}
+  .card,.target{
+    background:var(--card);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+    padding:12px 14px;
+    font-size:18px;
+    user-select:none;
+  }
+  .card{cursor:grab;border:1px solid #d9e4f2}
+  .card:active{cursor:grabbing}
+  .target{
+    border:2px dashed #b7c6db;
+    min-height:54px;
+    display:flex;align-items:center;justify-content:center;
+    color:#567396;
+    background: #ffffffcc;
+  }
+  .target.filled{border-style:solid;color:var(--ink)}
+  .target.ok{border-color:var(--ok); background:#eaf8f0}
+  .target.bad{animation:shake .25s linear 2; border-color:var(--bad); background:#fde8e8}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+  .row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+  .hint{font-size:12px;color:#6b7280;text-align:center;margin-top:8px}
+  .actions{display:flex;gap:10px;justify-content:center;margin:16px 0 4px}
+  .btn{background:#1f5099;color:#fff;border:none;border-radius:999px;padding:10px 16px;font-size:15px;cursor:pointer;box-shadow:var(--shadow)}
+  .btn.secondary{background:#0c2a4d}
+  .toast{
+    position:fixed;inset-inline:0;bottom:14px;margin:auto;max-width:520px;
+    background:#0c2a4d;color:#fff;padding:12px 16px;border-radius:12px;
+    box-shadow:0 12px 28px rgba(0,0,0,.2);text-align:center;opacity:0;transform:translateY(10px);
+    transition:opacity .2s ease, transform .2s ease; pointer-events:none;
+  }
+  .toast.on{opacity:1;transform:translateY(0)}
+  .banner{
+    position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;padding:20px;
+  }
+  .banner .box{
+    background:#ffffff;border-radius:18px;max-width:560px;width:96%;padding:22px;text-align:center;
+    box-shadow:0 18px 46px rgba(0,0,0,.25)
+  }
+  .box h3{margin:.4rem 0 0;font-size:24px}
+  .box p{color:#374151;margin:.3rem 0 1rem}
+</style>
+</head>
+<body>
+  <h1>لعبة مطابقة الكلمات والمرادفات</h1>
+  <div class="subtitle">اسحب الكلمة من العمود (أ) وضعها على مرادفها في العمود (ب)</div>
+
+  <div class="actions">
+    <button class="btn" id="shuffle">إعادة ترتيب</button>
+    <button class="btn secondary" id="reset">إعادة ضبط</button>
+  </div>
+
+  <div class="board" id="board">
+    <div class="col">
+      <h2>(أ) الكلمات</h2>
+      <div class="pile" id="pile"></div>
+      <div class="hint">اضغط مطوّلًا ثم اسحب وأفلِت على المرادف المناسب</div>
+    </div>
+    <div class="col">
+      <h2>(ب) المرادفات</h2>
+      <div class="targets" id="targets"></div>
+      <div class="hint">مرادف واحد صحيح لكل كلمة</div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <div class="banner" id="done">
+    <div class="box">
+      <h3>أحسنت! 👏</h3>
+      <p>أتممتَ جميع المطابقات بنجاح. استمرّ—الممارسة تصنع الفرق!</p>
+      <button class="btn" id="play-again">لعبة جديدة</button>
+    </div>
+  </div>
+
+<script>
+(function(){
+  // أزواج الكلمات ← المرادفات
+  const PAIRS = [
+    { id:"ammarna", word:"عَمَّرْنَا", match:"بنينا / شيّدنا" },
+    { id:"fardahu", word:"فَرْضَهُ", match:"واجبه" },
+    { id:"azman", word:"عَزْمًا", match:"مجدًا / إصرارًا" },
+    { id:"rawdha", word:"رَوْضَى", match:"الأرض الواسعة الخضراء" },
+    { id:"amn", word:"أَمْنٍ", match:"سلام / طمأنينة" },
+    { id:"taradin", word:"تَراضٍ", match:"وئام / توافق" },
+    { id:"izdaharat", word:"ازْدَهَرَتْ", match:"نَمَتْ / تألّقت" },
+    { id:"nabd", word:"نَبْضُ", match:"حياة / حركة" },
+  ];
+
+  // عناصر DOM
+  const pile    = document.getElementById('pile');
+  const targets = document.getElementById('targets');
+  const toast   = document.getElementById('toast');
+  const done    = document.getElementById('done');
+  const btnShuffle = document.getElementById('shuffle');
+  const btnReset   = document.getElementById('reset');
+  const btnAgain   = document.getElementById('play-again');
+
+  // أصوات عبر WebAudio
+  const ctx = window.AudioContext ? new AudioContext() : null;
+  function beepOk(){
+    if(!ctx) return;
+    const now = ctx.currentTime;
+    const o1 = ctx.createOscillator(); const g1 = ctx.createGain();
+    o1.type='sine'; o1.frequency.setValueAtTime(660, now);
+    g1.gain.setValueAtTime(0.0001, now); g1.gain.exponentialRampToValueAtTime(0.2, now+0.01);
+    g1.gain.exponentialRampToValueAtTime(0.0001, now+0.25);
+    o1.connect(g1).connect(ctx.destination); o1.start(now); o1.stop(now+0.3);
+    const o2 = ctx.createOscillator(); const g2 = ctx.createGain();
+    o2.type='sine'; o2.frequency.setValueAtTime(880, now+0.1);
+    g2.gain.setValueAtTime(0.0001, now+0.1); g2.gain.exponentialRampToValueAtTime(0.18, now+0.11);
+    g2.gain.exponentialRampToValueAtTime(0.0001, now+0.35);
+    o2.connect(g2).connect(ctx.destination); o2.start(now+0.1); o2.stop(now+0.38);
+  }
+  function beepBad(){
+    if(!ctx) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator(); const g = ctx.createGain();
+    o.type='sawtooth'; o.frequency.setValueAtTime(220, now);
+    g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.25, now+0.01);
+    o.frequency.linearRampToValueAtTime(160, now+0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, now+0.27);
+    o.connect(g).connect(ctx.destination); o.start(now); o.stop(now+0.3);
+  }
+
+  function showToast(msg, ok=true){
+    toast.textContent = msg;
+    toast.style.background = ok ? '#0c2a4d' : '#7a1a1a';
+    toast.classList.add('on');
+    setTimeout(()=>toast.classList.remove('on'), 900);
+  }
+
+  function shuffle(arr){
+    for(let i=arr.length-1;i>0;i--){
+      const j = Math.floor(Math.random()* (i+1));
+      [arr[i],arr[j]] = [arr[j],arr[i]];
+    }
+    return arr;
+  }
+
+  function render(){
+    // أنشئ البطاقات في العمود (أ)
+    pile.innerHTML = '';
+    shuffle([...PAIRS]).forEach(({id,word})=>{
+      const el = document.createElement('div');
+      el.className = 'card';
+      el.textContent = word;
+      el.draggable = true;
+      el.id = 'card-'+id;
+      el.dataset.id = id;
+      pile.appendChild(el);
+    });
+
+    // أنشئ الأهداف في العمود (ب)
+    targets.innerHTML='';
+    shuffle([...PAIRS]).forEach(({id,match})=>{
+      const t = document.createElement('div');
+      t.className='target';
+      t.id = 'target-'+id;
+      t.dataset.id = id;
+      t.textContent = match;
+      targets.appendChild(t);
+    });
+
+    bindDnD();
+  }
+
+  function bindDnD(){
+    const cards = [...pile.querySelectorAll('.card')];
+    const slots = [...targets.querySelectorAll('.target')];
+
+    cards.forEach(c=>{
+      c.addEventListener('dragstart', e=>{
+        e.dataTransfer.setData('text/plain', c.dataset.id);
+        requestAnimationFrame(()=> c.style.opacity = .6);
+      });
+      c.addEventListener('dragend', ()=> c.style.opacity = 1);
+    });
+
+    slots.forEach(s=>{
+      s.addEventListener('dragover', e=> e.preventDefault());
+      s.addEventListener('drop', e=>{
+        e.preventDefault();
+        const fromId = e.dataTransfer.getData('text/plain');
+        const ok = (fromId === s.dataset.id);
+        if(ok){
+          // ضع البطاقة ثم ثبّتها
+          const card = document.getElementById('card-'+fromId);
+          if(!card) return;
+          s.classList.remove('bad'); s.classList.add('filled','ok');
+          s.textContent = ''; // أفرغ النص وأدخل البطاقة ليصبح الشكل أجمل
+          s.appendChild(card);
+          card.style.cursor='default'; card.draggable=false;
+          beepOk(); showToast('إجابة صحيحة 👏', true);
+          checkDone();
+        }else{
+          s.classList.remove('ok'); s.classList.add('bad');
+          beepBad(); showToast('حاول مرة أخرى ✨', false);
+          setTimeout(()=> s.classList.remove('bad'), 350);
+        }
+      });
+    });
+  }
+
+  function checkDone(){
+    const remaining = [...document.querySelectorAll('.card[draggable="true"]')].length;
+    if(remaining === 0){
+      done.style.display='flex';
+      try{ ctx && ctx.resume && ctx.resume(); }catch(e){}
+    }
+  }
+
+  function hardReset(){
+    done.style.display='none';
+    render();
+  }
+  function reshuffle(){
+    // أعد خلط (أ) فقط
+    const current = [...pile.querySelectorAll('.card')].map(el=>({id:el.dataset.id, word:el.textContent}));
+    pile.innerHTML='';
+    shuffle(current).forEach(({id,word})=>{
+      const el = document.createElement('div');
+      el.className='card'; el.textContent=word; el.draggable=true; el.id='card-'+id; el.dataset.id=id;
+      pile.appendChild(el);
+    });
+    bindDnD();
+  }
+
+  // أزرار
+  btnReset.addEventListener('click', hardReset);
+  btnShuffle.addEventListener('click', reshuffle);
+  btnAgain.addEventListener('click', hardReset);
+
+  // أول تشغيل
+  render();
+})();
+</script>
+</body>
+</html>
